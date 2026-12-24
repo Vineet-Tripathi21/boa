@@ -362,3 +362,62 @@ fn array_rest_iterator_already_done_before_rest() {
         TestAction::assert("arrayEquals(rest, [])"),
     ]);
 }
+
+#[test]
+fn array_destructuring_does_not_call_next_after_done() {
+    run_test_actions([
+        TestAction::run(indoc! {r#"
+            function iter(length) {
+                return {
+                    calls: 0,
+                    closed: 0,
+                    [Symbol.iterator]() { return this; },
+                    next() {
+                        this.calls++;
+                        return { value: this.calls, done: this.calls > length };
+                    },
+                    return() { this.closed++; return {}; },
+                };
+            }
+            const declaration = iter(0);
+            const [a, b] = declaration;
+
+            const assignment = iter(0);
+            let c, d;
+            [c, d] = assignment;
+
+            const parameter = iter(0);
+            (([e, f]) => {})(parameter);
+
+            const elision = iter(0);
+            const [, , g] = elision;
+
+            const nested = iter(0);
+            const [[h] = [1], [i] = [2]] = nested;
+
+            const property = iter(0);
+            const target = {};
+            [target.x, target.y] = property;
+
+            // `done` is reached in the middle of the pattern.
+            const partial = iter(1);
+            const [j, k = "default", l] = partial;
+
+            // Not exhausted: still advanced once per element, and closed.
+            const unfinished = iter(5);
+            const [m, n] = unfinished;
+        "#}),
+        TestAction::assert_eq("declaration.calls", 1),
+        TestAction::assert_eq("assignment.calls", 1),
+        TestAction::assert_eq("parameter.calls", 1),
+        TestAction::assert_eq("elision.calls", 1),
+        TestAction::assert_eq("nested.calls", 1),
+        TestAction::assert_eq("h + i", 3),
+        TestAction::assert_eq("property.calls", 1),
+        TestAction::assert_eq("partial.calls", 2),
+        TestAction::assert("j === 1 && k === 'default' && l === undefined"),
+        TestAction::assert_eq("partial.closed", 0),
+        TestAction::assert_eq("unfinished.calls", 2),
+        TestAction::assert_eq("unfinished.closed", 1),
+    ]);
+}
