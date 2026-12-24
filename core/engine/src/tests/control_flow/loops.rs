@@ -847,3 +847,96 @@ fn for_in_continue_label() {
         js_str!("00"),
     )]);
 }
+
+#[test]
+fn for_of_break_label_out_of_nested_loop() {
+    run_test_actions([
+        // Labelled `switch`: the outer loop must not continue with the inner iterator.
+        TestAction::assert_eq(
+            indoc! {r#"
+                var log = [];
+                for (const a of [1]) {
+                    L: switch (a) {
+                        case 1:
+                            for (const b of ["x", "y", "z"]) {
+                                break L;
+                            }
+                    }
+                    log.push(a);
+                }
+                log.join()
+            "#},
+            js_str!("1"),
+        ),
+        // Labelled block.
+        TestAction::assert_eq(
+            indoc! {r#"
+                var log = [];
+                for (const a of [1, 2]) {
+                    M: {
+                        for (const b of ["x", "y"]) {
+                            break M;
+                        }
+                    }
+                    log.push(a);
+                    // Prevents an infinite loop if the wrong iterator is used.
+                    if (log.length > 5) break;
+                }
+                log.join()
+            "#},
+            js_str!("1,2"),
+        ),
+    ]);
+}
+
+#[test]
+fn break_label_closes_exited_iterators_once() {
+    run_test_actions([
+        TestAction::run(indoc! {r#"
+            var closed = [];
+            function iter(name) {
+                return {
+                    [Symbol.iterator]() { return this; },
+                    next() { return { value: 1, done: false }; },
+                    return() { closed.push(name); return {}; },
+                };
+            }
+            M: {
+                for (const a of iter("outer")) {
+                    for (const b of iter("inner")) {
+                        try {
+                            break M;
+                        } finally {
+                            closed.push("finally");
+                        }
+                    }
+                }
+            }
+        "#}),
+        TestAction::assert_eq("closed.join()", js_str!("finally,inner,outer")),
+    ]);
+}
+
+#[test]
+fn break_label_closes_async_iterator() {
+    run_test_actions([
+        TestAction::run(indoc! {r#"
+            var log = [];
+            const iter = {
+                [Symbol.asyncIterator]() { return this; },
+                async next() { return { value: 1, done: false }; },
+                async return() { log.push("closed"); return {}; },
+            };
+            (async () => {
+                M: {
+                    for await (const a of iter) {
+                        break M;
+                    }
+                }
+                log.push("after");
+            })();
+        "#}),
+        TestAction::inspect_context(|ctx| ctx.run_jobs().unwrap()),
+        TestAction::assert_eq("log.join()", js_str!("closed,after")),
+    ]);
+}
