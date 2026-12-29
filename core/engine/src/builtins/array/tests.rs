@@ -1105,3 +1105,32 @@ fn array_prototype_find_edge_cases() {
         "#}),
     ]);
 }
+
+#[test]
+fn join_cyclic_arrays() {
+    run_test_actions([
+        TestAction::assert_eq("const a = [1]; a.push(a, 2); String(a)", js_str!("1,,2")),
+        TestAction::assert_eq("a.join('-')", js_str!("1--2")),
+        TestAction::assert_eq(
+            "const b = [1], c = [2, b]; b.push([c, 3]); b.join()",
+            js_str!("1,2,,3"),
+        ),
+        // The same array can appear more than once when there is no cycle.
+        TestAction::assert_eq("const d = [1]; [d, d, [d]].join()", js_str!("1,1,1")),
+        // An array has to be usable again after an element throws.
+        TestAction::assert_eq(
+            indoc! {r#"
+                const e = [{ toString() { throw 1; } }];
+                try { e.join(); } catch {}
+                e[0] = 5;
+                e.join()
+            "#},
+            js_str!("5"),
+        ),
+        // Only a nested `join` returns an empty string, not any other conversion.
+        TestAction::assert_eq(
+            "const f = [1]; f.push(f); f.toString = () => 'f'; f.join()",
+            js_str!("1,f"),
+        ),
+    ]);
+}

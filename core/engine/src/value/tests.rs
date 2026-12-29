@@ -840,7 +840,7 @@ fn pad_end() {
 }
 
 /// Test cyclic conversions that previously caused stack overflows
-/// Relevant mitigation for these are in `JsObject::ordinary_to_primitive` and
+/// Relevant mitigation for these are in `Array::join` and
 /// `JsObject::to_json`
 mod cyclic_conversions {
     use crate::JsNativeErrorKind;

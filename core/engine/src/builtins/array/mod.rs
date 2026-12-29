@@ -19,7 +19,7 @@ use crate::{
     error::{JsNativeError, PanicError},
     js_string,
     object::{
-        CONSTRUCTOR, IndexedProperties, JsData, JsObject,
+        CONSTRUCTOR, IndexedProperties, JsData, JsObject, RecursionLimiter,
         internal_methods::{
             InternalMethodPropertyContext, InternalObjectMethods, ORDINARY_INTERNAL_METHODS,
             get_prototype_from_constructor, ordinary_define_own_property,
@@ -1010,6 +1010,14 @@ impl Array {
             separator.to_string(context)?
         };
 
+        // Diverge from the spec here to avoid an infinite recursion on arrays that contain
+        // themselves. Like V8 and SpiderMonkey, a nested `join` of the same object returns an
+        // empty string.
+        let recursion_limiter = RecursionLimiter::new(o.as_ref());
+        if recursion_limiter.live {
+            return Ok(js_string!().into());
+        }
+
         // 5. Let R be the empty String.
         let mut r = Vec::with_capacity(len as usize + len.saturating_sub(1) as usize);
         // 6. Let k be 0.
@@ -1021,8 +1029,8 @@ impl Array {
             }
             // b. Let element be ? Get(O, ! ToString(𝔽(k))).
             let element = o.get(k, context)?;
-            // c. If element is undefined, null or the array itself, let next be the empty String; otherwise, let next be ? ToString(element).
-            let next = if element.is_null_or_undefined() || &element == this {
+            // c. If element is undefined or null, let next be the empty String; otherwise, let next be ? ToString(element).
+            let next = if element.is_null_or_undefined() {
                 js_string!()
             } else {
                 element.to_string(context)?

@@ -1,4 +1,5 @@
-use crate::{JsNativeErrorKind, TestAction, run_test_actions};
+use crate::{JsNativeErrorKind, TestAction, error::RuntimeLimitError, run_test_actions};
+use boa_macros::js_str;
 use indoc::indoc;
 
 #[test]
@@ -37,4 +38,39 @@ fn object_properties_return_order() {
             r#"arrayEquals(Object.values(o), [ "iv0", "iv1", "iv2", "v2", "v4", "v1" ])"#,
         ),
     ]);
+}
+
+#[test]
+fn ordinary_to_primitive_can_be_reentrant() {
+    run_test_actions([
+        TestAction::assert_eq(
+            indoc! {r#"
+                let calls = 0;
+                const o = {
+                    toString() {
+                        return ++calls === 1 ? "outer(" + String(o) + ")" : "inner";
+                    },
+                };
+                String(o)
+            "#},
+            js_str!("outer(inner)"),
+        ),
+        TestAction::assert_eq(
+            indoc! {r#"
+                let depth = 0;
+                const n = { valueOf() { return ++depth === 1 ? +n + 1 : 41; } };
+                +n
+            "#},
+            42,
+        ),
+        TestAction::assert_eq("calls + depth", 4),
+    ]);
+}
+
+#[test]
+fn ordinary_to_primitive_infinite_recursion() {
+    run_test_actions([TestAction::assert_runtime_limit_error(
+        "const o = { toString() { return String(o); } }; String(o)",
+        RuntimeLimitError::Recursion,
+    )]);
 }
